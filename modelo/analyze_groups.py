@@ -29,15 +29,14 @@ from scipy.stats import poisson
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-
 HOME_ADV  = 100
 MAX_GOALS = 8
 RHO_MAX   = 0.2
 EPS_K     = 1e-2
-
+USE_K_FACTORS = True  # Mude para False para ignorar Katt e Kdef (fixa em 1.0)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
-HEATMAP_DIR = os.path.join(RESULTS_DIR, "heatmaps")
+HEATMAP_DIR = os.path.join(RESULTS_DIR, "heatmaps_groups")
 os.makedirs(RESULTS_DIR, exist_ok=True)
 os.makedirs(HEATMAP_DIR, exist_ok=True)
 OFFICIAL_GROUPS = {
@@ -238,54 +237,154 @@ def match_probs(M):
 # ─────────────────────────────────────────────────────────────────────
 # HEATMAP
 # ─────────────────────────────────────────────────────────────────────
-def save_heatmap(M, ta, tb, group, filepath, la, lb, rho,
+# ─────────────────────────────────────────────────────────────────────
+# EXPECTATIVA DE PONTOS
+# ─────────────────────────────────────────────────────────────────────
+def compute_expected_points(M, fase_key="grupos"):
+    fatores = {
+        'grupos': 1.0,
+        '16avos': 1.2,
+        'oitavas': 1.4,
+        'quartas': 1.6,
+        'semis': 1.8,
+        'terceiro': 1.8,
+        'final': 2.0
+    }
+    fator = fatores.get(fase_key, 1.0)
+    mg = M.shape[0]
+    EV = np.zeros((mg, mg), dtype=np.float64)
+    
+    for Hp in range(mg):
+        for Ap in range(mg):
+            val_ev = 0.0
+            for Hr in range(mg):
+                for Ar in range(mg):
+                    p_real = M[Hr, Ar]
+                    if p_real < 1e-9:
+                        continue
+                    
+                    pts = 0
+                    res_ef = 1 if Hr > Ar else (-1 if Hr < Ar else 0)
+                    res_pal = 1 if Hp > Ap else (-1 if Hp < Ap else 0)
+                    
+                    if res_pal == res_ef:
+                        pts = 3 # resultado_base
+                        if Hp == Hr and Ap == Ar:
+                            gols = Hr + Ar
+                            if gols >= 4:
+                                pts += 5 # bonus_placar_exato_alto
+                            else:
+                                pts += 3 # bonus_placar_exato_baixo
+                        elif abs(Hp - Ap) == abs(Hr - Ar):
+                            pts += 1 # bonus_diferenca_gols
+                        elif Hp == Hr or Ap == Ar:
+                            pts += 1 # bonus_gols_um_time
+                            
+                    val_ev += p_real * (pts * fator)
+            EV[Hp, Ap] = val_ev
+    return EV
+
+
+# ─────────────────────────────────────────────────────────────────────
+# HEATMAP
+# ─────────────────────────────────────────────────────────────────────
+def save_heatmap(M, EV, ta, tb, group, filepath, la, lb, rho,
                  p_win_a, p_draw, p_win_b,
                  k_att_a, k_def_a, k_att_b, k_def_b,
                  lb_a, lb_b, delta_elo):
     mg  = M.shape[0]
-    fig, ax = plt.subplots(figsize=(9, 7.5))
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 15))
 
-    im = ax.imshow(M * 100, cmap='YlOrRd', aspect='auto',
-                   vmin=0, vmax=max(1.0, float(M.max() * 100)))
+    # Subplot 1: Probabilidade do Placar
+    im1 = ax1.imshow(M * 100, cmap='YlOrRd', aspect='auto',
+                     vmin=0, vmax=max(1.0, float(M.max() * 100)))
 
-    ax.set_xticks(range(mg));  ax.set_yticks(range(mg))
-    ax.set_xticklabels(range(mg), fontsize=11)
-    ax.set_yticklabels(range(mg), fontsize=11)
-    ax.set_xlabel(f'Gols  {tb}', fontsize=12, fontweight='bold')
-    ax.set_ylabel(f'Gols  {ta}', fontsize=12, fontweight='bold')
+    ax1.set_xticks(range(mg));  ax1.set_yticks(range(mg))
+    ax1.set_xticklabels(range(mg), fontsize=10)
+    ax1.set_yticklabels(range(mg), fontsize=10)
+    ax1.set_xlabel(f'Gols  {tb}', fontsize=11, fontweight='bold')
+    ax1.set_ylabel(f'Gols  {ta}', fontsize=11, fontweight='bold')
+
+    max_prob_idx = np.unravel_index(np.argmax(M), M.shape)
 
     for i in range(mg):
         for j in range(mg):
             val   = M[i, j] * 100
             color = 'white' if val > M.max() * 100 * 0.55 else 'black'
-            ax.text(j, i, f'{val:.1f}%', ha='center', va='center',
-                    fontsize=8, color=color, fontweight='bold')
+            ax1.text(j, i, f'{val:.1f}%', ha='center', va='center',
+                     fontsize=8, color=color, fontweight='bold')
+
+    # Highlight the most probable score
+    ax1.add_patch(plt.Rectangle((max_prob_idx[1] - 0.5, max_prob_idx[0] - 0.5), 1, 1,
+                               fill=False, edgecolor='green',
+                               linewidth=3, linestyle='-'))
 
     for k in range(mg):
-        ax.add_patch(plt.Rectangle((k - 0.5, k - 0.5), 1, 1,
+        ax1.add_patch(plt.Rectangle((k - 0.5, k - 0.5), 1, 1,
                                    fill=False, edgecolor='royalblue',
-                                   linewidth=2, linestyle='--'))
+                                   linewidth=1.5, linestyle='--'))
 
-    cbar = fig.colorbar(im, ax=ax, shrink=0.8)
-    cbar.set_label('Probabilidade (%)', fontsize=10)
+    cbar1 = fig.colorbar(im1, ax=ax1, shrink=0.7)
+    cbar1.set_label('Probabilidade (%)', fontsize=9)
 
-    ax.set_title(
+    ax1.set_title(
         f'Grupo {group}  |  {ta}  vs  {tb}\n'
-        f'$\\lambda_A$={la:.2f} (base={lb_a:.2f})  '
-        f'$\\lambda_B$={lb:.2f} (base={lb_b:.2f})  '
-        f'$\\rho$={rho:.3f}  $\\Delta$ELO={delta_elo:+.0f}',
-        fontsize=11, fontweight='bold', pad=12
+        f'Distribuição de Probabilidade do Placar (%)\n'
+        f'Mais provável: {max_prob_idx[0]}x{max_prob_idx[1]} ({M[max_prob_idx]*100:.1f}%)',
+        fontsize=11, fontweight='bold', pad=8
     )
 
+    # Subplot 2: Expectativa de Pontos (EV)
+    im2 = ax2.imshow(EV, cmap='YlGn', aspect='auto',
+                     vmin=0, vmax=max(1.0, float(EV.max())))
+
+    ax2.set_xticks(range(mg));  ax2.set_yticks(range(mg))
+    ax2.set_xticklabels(range(mg), fontsize=10)
+    ax2.set_yticklabels(range(mg), fontsize=10)
+    ax2.set_xlabel(f'Palpite Gols  {tb}', fontsize=11, fontweight='bold')
+    ax2.set_ylabel(f'Palpite Gols  {ta}', fontsize=11, fontweight='bold')
+
+    max_ev_idx = np.unravel_index(np.argmax(EV), EV.shape)
+
+    for i in range(mg):
+        for j in range(mg):
+            val   = EV[i, j]
+            color = 'white' if val > EV.max() * 0.55 else 'black'
+            ax2.text(j, i, f'{val:.2f}', ha='center', va='center',
+                     fontsize=8, color=color, fontweight='bold')
+
+    # Highlight the best mathematical guess
+    ax2.add_patch(plt.Rectangle((max_ev_idx[1] - 0.5, max_ev_idx[0] - 0.5), 1, 1,
+                               fill=False, edgecolor='darkorange',
+                               linewidth=3, linestyle='-'))
+
+    for k in range(mg):
+        ax2.add_patch(plt.Rectangle((k - 0.5, k - 0.5), 1, 1,
+                                   fill=False, edgecolor='royalblue',
+                                   linewidth=1.5, linestyle='--'))
+
+    cbar2 = fig.colorbar(im2, ax=ax2, shrink=0.7)
+    cbar2.set_label('Expectativa de Pontos (EV)', fontsize=9)
+
+    ax2.set_title(
+        f'Expectativa de Pontos por Palpite (EV)\n'
+        f'Melhor Palpite Matemático: {max_ev_idx[0]}x{max_ev_idx[1]} ({EV[max_ev_idx]:.2f} pts)',
+        fontsize=11, fontweight='bold', pad=8
+    )
+
+    # Legendas gerais
     k_str = (f'{ta}: K_att={k_att_a:.3f}, K_def={k_def_a:.3f}   '
              f'{tb}: K_att={k_att_b:.3f}, K_def={k_def_b:.3f}')
-    fig.text(0.5, 0.13, k_str, ha='center', fontsize=9, color='#444444')
+    model_str = (f'λ_A={la:.2f} (base={lb_a:.2f})  λ_B={lb:.2f} (base={lb_b:.2f})  '
+                 f'ρ={rho:.3f}  ΔELO={delta_elo:+.0f}')
+    fig.text(0.5, 0.05, k_str, ha='center', fontsize=9, color='#333333', fontweight='bold')
+    fig.text(0.5, 0.035, model_str, ha='center', fontsize=9, color='#555555')
 
     footer = (f'P({ta} vence) = {p_win_a*100:.1f}%     '
               f'P(empate) = {p_draw*100:.1f}%     '
               f'P({tb} vence) = {p_win_b*100:.1f}%')
-    fig.text(0.5, 0.02, footer, ha='center', fontsize=10,
-             color='#333333', style='italic')
+    fig.text(0.5, 0.015, footer, ha='center', fontsize=10,
+             color='#111111', style='italic', fontweight='bold')
 
     plt.tight_layout(rect=[0, 0.07, 1, 1])
     plt.savefig(filepath, dpi=130, bbox_inches='tight')
@@ -335,6 +434,8 @@ def main():
         seq        = pad_seq(forms.get(t, []), sl, ft, nd, ng)
         team_seqs[t] = seq
         K_att, K_def = encode_team(seq, weights)
+        if not USE_K_FACTORS:
+            K_att, K_def = 1.0, 1.0
         team_K[t]  = (K_att, K_def)
 
     print(f"  {'Time':<30} {'ELO':>6}  {'K_att':>6}  {'K_def':>6}  {'jogos':>6}")
@@ -414,7 +515,8 @@ def main():
             safe_a = ta.replace(' ', '_').replace('/', '-')
             safe_b = tb.replace(' ', '_').replace('/', '-')
             fname  = f"Grupo_{group}_{safe_a}_vs_{safe_b}.png"
-            save_heatmap(M, ta, tb, group,
+            EV = compute_expected_points(M, "grupos")
+            save_heatmap(M, EV, ta, tb, group,
                          os.path.join(HEATMAP_DIR, fname),
                          la, lb, rho,
                          p_win_a, p_draw, p_win_b,
