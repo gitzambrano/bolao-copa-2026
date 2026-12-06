@@ -1,5 +1,21 @@
 # CLAUDE.md - Instruções para a IA neste Projeto
 
+## Banco trancado (bolão encerrado)
+
+Desde 06/12/2026 o Firestore está **somente leitura**: ninguém grava nada, nem o admin. O site continua mostrando resultados e classificação. `aposta.html` e `admin.html` não salvam mais.
+
+- `firestore.rules`: regras em vigor desde o trancamento (leitura pública, sem escrita, `tokens` fechado).
+- `firestore.rules.temporada-2026`: regras usadas durante o torneio.
+
+Para reaproveitar numa nova edição:
+
+1. Crie um projeto Firebase novo e troque `firebase-config.js` e `.firebaserc`. Não reabra o banco de 2026: nomes e tokens dos apostadores antigos ficam nele.
+2. Copie `firestore.rules.temporada-2026` para `firestore.rules`, ponha as UIDs reais em `isAdmin()` e mantenha esse arquivo fora do Git (ver `.gitignore`).
+3. Antes de abrir, corrija duas falhas das regras de 2026:
+   - `apostadores` é de leitura pública e inclui o campo `token`, então qualquer um lia o token de outro e editava os palpites dele. Guarde o token fora do documento público.
+   - `tokens` permitia `list` com `limit <= 1`, o que deixava listar todos os tokens página a página. Feche o `list`.
+4. Publique com `npx firebase-tools deploy --only firestore:rules`.
+
 ## Seja Sucinto e aplique Mobile-First
 
 - **Não gere explicações longas antes de agir** - escreva o código diretamente.

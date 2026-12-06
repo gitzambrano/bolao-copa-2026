@@ -1,10 +1,12 @@
 # 🏆 Bolão Copa do Mundo 2026
 
-![Status](https://img.shields.io/badge/Status-Produ%C3%A7%C3%A3o-success)
+![Status](https://img.shields.io/badge/Status-Encerrado%20(somente%20leitura)-lightgrey)
 ![Tech](https://img.shields.io/badge/Stack-HTML5%20%7C%20JS%20%7C%20Firebase-blue)
 ![Mobile](https://img.shields.io/badge/Mobile-First-orange)
 
 Plataforma profissional para gerenciamento de bolão da Copa do Mundo 2026, com processamento estatístico (Dixon-Coles), ranking em tempo real e interface responsiva premium.
+
+> **Encerrado.** O banco está somente leitura desde 06/12/2026. Para reaproveitar o código, veja "Banco trancado" no [CLAUDE.md](CLAUDE.md).
 
 ---
 
